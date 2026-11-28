@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearth &amp; Ledger — Household Budget</title>
+<meta name="description" content="Hearth & Ledger: a household budget tracker. See where the month's money goes, keep every category on budget, and watch savings goals grow.">
+<link rel="stylesheet" href="style.css">
+<script src="data.js"></script>
+<script src="app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true">⌂</span>
+      <span class="brand-name">Hearth <em>&amp;</em> Ledger</span>
+    </a>
+    <nav class="mainnav" aria-label="Main">
+      <a href="#/" data-nav="dashboard">Dashboard</a>
+      <a href="#/transactions" data-nav="transactions">Transactions</a>
+      <a href="#/budgets" data-nav="budgets">Budgets</a>
+      <a href="#/goals" data-nav="goals">Goals</a>
+      <a href="#/reports" data-nav="reports">Reports</a>
+    </nav>
+    <div class="month-picker">
+      <button id="prev-month" type="button" aria-label="Previous month">‹</button>
+      <span id="month-label">November 2026</span>
+      <button id="next-month" type="button" aria-label="Next month">›</button>
+    </div>
+  </div>
+</header>
+<main id="app" class="wrap"></main>
+<footer class="footer">
+  <div class="wrap">
+    <p><strong>Hearth &amp; Ledger</strong> — a household budget. Your figures never leave this browser.</p>
+    <p class="fine">Sample household: the Alvarez family, November 2026. Add, edit or delete anything — it is yours to keep.</p>
+  </div>
+</footer>
+</body>
+</html>
