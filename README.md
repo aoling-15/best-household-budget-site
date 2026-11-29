@@ -6,6 +6,8 @@
 
 Hearth & Ledger — a household budget site for the Alvarez family: income, spending, budgets, savings goals and reports, with every figure computed live in the browser. No build step, no network requests, no dependencies.
 
+Beyond the five core views (Dashboard, Transactions, Budgets, Goals, Reports) it adds three more: Bills (the month's fixed bills, each matched to a payment already in the data), Can I afford it? (an oracle that turns any price into days of everyday spending), and a 50/30/20 planner checked against real spending.
+
 ## Run it
 
 ```sh

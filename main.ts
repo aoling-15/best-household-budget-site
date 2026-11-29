@@ -47,7 +47,7 @@ try {
   process.exitCode = 1;
 }
 
-// ---- dossier refusals: this block is the same in every make.fun site kit's main.ts ----
+// ---- dossier refusals: our own local checklist of every refusal buildDossier would make ----
 
 /**
  * Every refusal buildDossier would make of `dir` under `caps`, one line each, where buildDossier itself stops at the

@@ -182,7 +182,7 @@
 
   function drawBars(canvas, data) {
     // data: [{label, value}] horizontal bars — height worked out first, then drawn to match.
-    var rowH = 34, padL = 110, padR = 70, top = 8;
+    var rowH = 22, padL = 110, padR = 70, top = 8;
     var cssH = top + data.length * rowH + 6;
     var s = setupCanvas(canvas, cssH);
     var ctx = s.ctx, w = s.w;
@@ -217,14 +217,39 @@
       var spent = byCat[id] || 0, limit = store.budgets[id];
       return { id: id, spent: spent, limit: limit, pct: limit > 0 ? spent / limit * 100 : 0 };
     }).sort(function (a, b) { return b.pct - a.pct; });
-    var watchRows = budgetRows.filter(function (b) { return b.pct >= 90; });
+    // Fixed bills (rent, utilities) are never "to watch" — they can't be trimmed mid-month.
+    // A category is watched only when it is over, or (flexible and at least 95% spent).
+    var FIXED_CATS = { housing: true, utilities: true };
+    var watchRows = budgetRows.filter(function (b) { return b.pct > 100 || (b.pct >= 95 && !FIXED_CATS[b.id]); });
+    var totalLimit = Object.keys(store.budgets).reduce(function (s, id) { return s + store.budgets[id]; }, 0);
+    var leftToSpend = totalLimit - exp;
+
+    // "What to watch next" — the first Budgets to watch row, computed live.
+    // Over: "<name> is $X over its $Y limit — the only category over."
+    // Otherwise: the category with the least left of its limit.
+    var calloutHtml = '';
+    (function () {
+      var overRows = budgetRows.filter(function (b) { return b.pct > 100; });
+      if (overRows.length === 1) {
+        var ob = overRows[0], oc = HL.categoryById(ob.id);
+        calloutHtml = '<p class="callout over"><strong>What to watch next:</strong> ' + esc(oc.name) + ' is ' + HL.money(ob.spent - ob.limit) +
+          ' over its ' + HL.money0(ob.limit) + ' limit — the only category over.</p>';
+      } else if (overRows.length > 1) {
+        calloutHtml = '<p class="callout over"><strong>What to watch next:</strong> ' + overRows.length + ' categories are over their limits — see Budgets to watch below.</p>';
+      } else {
+        var tight = budgetRows.slice().sort(function (a, b) { return (a.limit - a.spent) - (b.limit - b.spent); })[0];
+        if (tight) {
+          var tc = HL.categoryById(tight.id);
+          calloutHtml = '<p class="callout"><strong>What to watch next:</strong> ' + esc(tc.name) + ' has only ' + HL.money(tight.limit - tight.spent) +
+            ' left of its ' + HL.money0(tight.limit) + ' limit — the tightest this month.</p>';
+        }
+      }
+    })();
     var prevYm = shiftMonth(store.month, -1);
     var prev = monthStats(prevYm);
     var pace = paceText();
     var goalsSorted = store.goals.slice().sort(function (a, b) { return (a.target - a.saved) - (b.target - b.saved); });
     var nextGoal = goalsSorted.filter(function (g) { return g.target - g.saved > 0; })[0] || goalsSorted[0];
-    var goalTotal = store.goals.reduce(function (s, g) { return s + g.saved; }, 0);
-    var goalTarget = store.goals.reduce(function (s, g) { return s + g.target; }, 0);
 
     var watchHtml = watchRows.length ? watchRows.map(function (b) {
       var c = HL.categoryById(b.id);
@@ -254,11 +279,12 @@
       (pace ? '<p class="pace">' + pace + '</p>' : '') + '</div>' +
       '<div class="hero-cta"><a class="btn primary" href="#/transactions/new">+ Add a transaction</a>' +
       '<a class="btn" href="#/budgets">Review budgets</a></div></section>' +
+      calloutHtml +
       '<section class="cards">' +
       '<div class="card stat"><span class="stat-label">Income</span><span class="stat-val in">' + HL.money(inc) + '</span><span class="stat-sub">' + monthTx().filter(function (t) { return t.type === 'income'; }).length + ' payments in</span>' + vsLine(inc, prev.income, true, prevYm) + '</div>' +
       '<div class="card stat"><span class="stat-label">Spent</span><span class="stat-val out">' + HL.money(exp) + '</span><span class="stat-sub">' + monthTx().filter(function (t) { return t.type === 'expense'; }).length + ' expenses</span>' + vsLine(exp, prev.expenses, false, prevYm) + '</div>' +
       '<div class="card stat"><span class="stat-label">Set aside</span><span class="stat-val">' + HL.money(saved) + '</span><span class="stat-sub">' + rate.toFixed(0) + '% of income saved</span>' + vsLine(saved, prev.saved, true, prevYm) + '</div>' +
-      '<div class="card stat"><span class="stat-label">Goals funded</span><span class="stat-val">' + HL.money(goalTotal) + '</span><span class="stat-sub">of ' + HL.money0(goalTarget) + ' across ' + store.goals.length + ' goals</span></div>' +
+      '<div class="card stat"><span class="stat-label">Left to spend</span><span class="stat-val">' + HL.money(leftToSpend) + '</span><span class="stat-sub">of ' + HL.money0(totalLimit) + ' budget</span></div>' +
       '</section>' +
       '<section class="grid2">' +
       '<div class="card"><h2>Where the flexible money went</h2><canvas id="donut" width="360" height="260" role="img" aria-label="Spending by category"></canvas>' +
@@ -429,7 +455,7 @@
       }).join('') + '</div>' +
       '<p class="form-note" id="budget-msg">Tap a limit to change it — it saves at once, and the bars and the dashboard follow.</p></section>' +
       '<section class="card"><h2>How the limits are set</h2>' +
-      '<p>Each limit comes from the last three months\u2019 average, rounded to the nearest $10, then trimmed where the family chose to spend less. Groceries run ' + HL.money0(store.budgets.groceries) + ' because the Alvarez family cooks at home five nights a week; dining stays at ' + HL.money0(store.budgets.dining) + ' so the Friday takeaway still happens. When a category goes over, the dashboard flags it and the leftover in the others covers it — the month\u2019s total is what matters.</p></section>';
+      '<p>Limits add up to ' + HL.money0(totalLimit) + ' a month; ' + HL.money(totalLimit - totalSpent) + ' is still unspent. Groceries run ' + HL.money0(store.budgets.groceries) + ' because the Alvarez family cooks at home five nights a week; dining stays at ' + HL.money0(store.budgets.dining) + ' so the Friday takeaway still happens. When a category goes over, the dashboard flags it and the leftover in the others covers it — the month\u2019s total is what matters.</p></section>';
 
     app.querySelectorAll('[data-limit-view]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -536,15 +562,17 @@
       .sort(function (a, b) { return b.value - a.value; });
     var st = monthStats(store.month);
     var inc = st.income, exp = st.expenses;
-    // Weekly split
+    // Weekly split, cut off at the latest transaction day — no empty Week 5 row.
     var weeks = [0, 0, 0, 0, 0];
+    var lastDay = 0;
     monthTx().forEach(function (t) {
       if (t.type !== 'expense') return;
       var day = Number(t.date.slice(8, 10));
+      if (day > lastDay) lastDay = day;
       var w = Math.min(4, Math.floor((day - 1) / 7));
       weeks[w] += t.amount;
     });
-    var weekData = weeks.map(function (v, i) { return { label: 'Week ' + (i + 1), value: Math.round(v), color: '#2f6f5e' }; });
+    var weekData = weeks.slice(0, Math.ceil(lastDay / 7)).map(function (v, i) { return { label: 'Week ' + (i + 1), value: Math.round(v), color: '#2f6f5e' }; });
     var top = cats[0];
     var avgDay = exp / daysInMonth(store.month);
     var laterWeeks = weeks.slice(1, 4).filter(function (v) { return v > 0; });
@@ -574,11 +602,9 @@
     if (diningTx.length && nextGoal) {
       var avgTakeaway = (byCat.dining || 0) / diningTx.length;
       var monthlyExtra = avgTakeaway * 52 / 12;
-      var gap = nextGoal.target - nextGoal.saved;
-      if (monthlyExtra > 0 && gap > 0) {
-        var months = Math.round(gap / monthlyExtra);
+      if (monthlyExtra > 0) {
         takeawayLine = ' One fewer takeaway a week — about ' + HL.money0(avgTakeaway) + ' — would free about ' + HL.money0(monthlyExtra) +
-          ' a month, enough to close the ' + HL.money(gap) + ' gap on \u201C' + esc(nextGoal.name) + '\u201D in about ' + months + ' month' + (months === 1 ? '' : 's') + '.';
+          ' a month toward \u201C' + esc(nextGoal.name) + '\u201D.';
       }
     }
 
@@ -604,12 +630,208 @@
     drawBars(document.getElementById('weekbars'), weekData);
   }
 
+  // ---------- Bills ----------
+
+  // Every bill below is a fixed monthly payment already in data.js: the same payee,
+  // the same amount, due the same day it was paid in November 2026. Nothing is invented.
+  // Paid means a matching November transaction exists (tick the box to mark it either way);
+  // "Total coming up" is the unpaid remainder, computed live.
+  var BILLS = [
+    { id: 'rent',      name: 'Rent — Maple Street apartment', day: 1,  amount: 1450 },
+    { id: 'electric',  name: 'Electric bill — October',       day: 3,  amount: 112.30 },
+    { id: 'bus',       name: 'Bus & metro pass — Daniel',    day: 4,  amount: 85 },
+    { id: 'internet',  name: 'Internet + cable',             day: 10, amount: 65 },
+    { id: 'water',     name: 'Water bill',                   day: 16, amount: 48.60 },
+    { id: 'gym',       name: 'Gym membership — Maya',        day: 17, amount: 40 },
+    { id: 'streaming', name: 'Streaming — movies & music',   day: 19, amount: 16 },
+    { id: 'phone',     name: 'Phone plan — family',          day: 23, amount: 55 }
+  ];
+
+  function viewBills() {
+    var novTx = txInMonth('2026-11');
+    store.billPaid = store.billPaid || {};
+    function matched(b) {
+      for (var i = 0; i < novTx.length; i++) {
+        if (novTx[i].desc === b.name && novTx[i].amount === b.amount) return novTx[i];
+      }
+      return null;
+    }
+    function isPaid(b) {
+      if (store.billPaid[b.id] !== undefined) return store.billPaid[b.id];
+      return !!matched(b);
+    }
+    var recurTotal = BILLS.reduce(function (s, b) { return s + b.amount; }, 0);
+
+    app.innerHTML =
+      '<section class="pagehead"><div><h1>Bills</h1><p class="lede">The fixed bills for November 2026, each matched to the payment already in Transactions. Tick a box when a bill is paid — the total coming up follows.</p></div></section>' +
+      '<section class="cards">' +
+      '<div class="card stat"><span class="stat-label">Total coming up</span><span class="stat-val" id="bills-coming"></span><span class="stat-sub" id="bills-coming-sub"></span></div>' +
+      '<div class="card stat"><span class="stat-label">Recurs every month</span><span class="stat-val">' + HL.money(recurTotal) + '</span><span class="stat-sub">' + BILLS.length + ' fixed bills</span></div>' +
+      '<div class="card stat"><span class="stat-label">Paid so far</span><span class="stat-val" id="bills-paid-count"></span><span class="stat-sub">of ' + BILLS.length + ' bills</span></div>' +
+      '<div class="card stat"><span class="stat-label">Biggest bill</span><span class="stat-val">' + HL.money(1450) + '</span><span class="stat-sub">Rent, due Nov 1</span></div>' +
+      '</section>' +
+      '<section class="card"><table class="ctable btable"><thead><tr><th></th><th>Bill</th><th>Due</th><th>Amount</th><th>Matched payment</th><th>Status</th></tr></thead><tbody>' +
+      BILLS.map(function (b) {
+        var m = matched(b);
+        var paid = isPaid(b);
+        var due = '2026-11-' + String(b.day).padStart(2, '0');
+        return '<tr><td><input type="checkbox" data-bill="' + b.id + '"' + (paid ? ' checked' : '') + ' aria-label="Mark ' + esc(b.name) + ' paid"></td>' +
+          '<td>' + esc(b.name) + '</td><td>' + HL.fmtDate(due) + '</td><td>' + HL.money(b.amount) + '</td>' +
+          '<td>' + (m ? HL.fmtDate(m.date) + ' · ' + HL.money(m.amount) : '—') + '</td>' +
+          '<td data-bill-status="' + b.id + '" class="' + (paid ? '' : 'over') + '">' + (paid ? 'Paid' : 'Unpaid') + '</td></tr>';
+      }).join('') + '</tbody></table>' +
+      '<p class="fine">Matched payment shows the November transaction with the same payee and amount — that is what marks a bill paid.</p></section>';
+
+    function refreshBills() {
+      var coming = 0, paidCount = 0;
+      BILLS.forEach(function (b) {
+        if (isPaid(b)) paidCount++;
+        else coming += b.amount;
+      });
+      document.getElementById('bills-coming').textContent = HL.money(coming);
+      document.getElementById('bills-coming-sub').textContent = coming > 0 ? 'still to pay in November' : 'nothing left to pay in November';
+      document.getElementById('bills-paid-count').textContent = paidCount + ' / ' + BILLS.length;
+    }
+    app.querySelectorAll('[data-bill]').forEach(function (box) {
+      box.addEventListener('change', function () {
+        var id = box.getAttribute('data-bill');
+        store.billPaid[id] = box.checked;
+        save();
+        var cell = app.querySelector('[data-bill-status="' + id + '"]');
+        if (cell) {
+          cell.textContent = box.checked ? 'Paid' : 'Unpaid';
+          cell.classList.toggle('over', !box.checked);
+        }
+        refreshBills();
+      });
+    });
+    refreshBills();
+  }
+
+  // ---------- Oracle: can I afford it? ----------
+
+  function viewOracle(params) {
+    var txs = monthTx();
+    var exp = expenses();
+    var lastDay = 0;
+    txs.forEach(function (t) { var d = Number(t.date.slice(8, 10)); if (d > lastDay) lastDay = d; });
+    // Daily burn = this month's spending ÷ the days that have actually passed.
+    var daily = lastDay > 0 ? exp / lastDay : exp / daysInMonth(store.month);
+    var totalLimit = Object.keys(store.budgets).reduce(function (s, id) { return s + store.budgets[id]; }, 0);
+    var left = totalLimit - exp;
+    var item0 = (params && params.item) || '';
+    var amount0 = (params && params.amount) || '';
+
+    app.innerHTML =
+      '<section class="pagehead"><div><h1>Can I afford it?</h1><p class="lede">Name a purchase and its price. The oracle turns it into days of everyday spending — ' +
+      HL.money(daily) + ' a day so far in ' + HL.monthName(store.month) + ' — and says whether it fits in the ' + HL.money(left) + ' left to spend.</p></div></section>' +
+      '<section class="card"><form id="oracle-form" class="form" autocomplete="off">' +
+      '<div class="frow"><label>What is it?<input type="text" id="o-item" placeholder="e.g. Winter coats" maxlength="80" value="' + esc(item0) + '"></label>' +
+      '<label>How much? ($)<input type="number" id="o-amount" min="0.01" step="0.01" placeholder="120" value="' + esc(amount0) + '"></label></div>' +
+      '<div class="frow"><button type="submit" class="btn primary">Ask the oracle</button></div></form>' +
+      '<div id="oracle-result"></div></section>' +
+      '<section class="card"><h2>How it works</h2><p>Daily spending is ' + HL.money(exp) + ' spent over ' + lastDay + ' days, so ' + HL.money(daily) +
+      ' a day. A purchase costs its price ÷ ' + HL.money(daily) + ' in days of ordinary spending. It fits when the price is inside the ' + HL.money(left) +
+      ' left of the ' + HL.money0(totalLimit) + ' monthly budget; otherwise it waits for payday.</p></section>';
+
+    var result = document.getElementById('oracle-result');
+    function answer() {
+      var item = document.getElementById('o-item').value.trim();
+      var amt = parseFloat(document.getElementById('o-amount').value);
+      if (!(amt > 0)) { result.innerHTML = '<p class="form-note">Enter a price above $0.</p>'; return; }
+      var days = amt / daily;
+      var daysText = days < 1 ? 'under a day' : 'about ' + (Math.round(days * 10) / 10) + (days < 1.5 ? ' day' : ' days');
+      var label = item ? '\u201C' + esc(item) + '\u201D (' + HL.money(amt) + ')' : HL.money(amt);
+      if (amt <= left) {
+        result.innerHTML = '<p class="callout"><strong>Yes — it fits.</strong> ' + label + ' is ' + daysText +
+          ' of everyday spending, and it is inside the ' + HL.money(left) + ' left to spend.</p>';
+      } else {
+        result.innerHTML = '<p class="callout over"><strong>Not yet — wait for payday.</strong> ' + label + ' is ' + daysText +
+          ' of everyday spending, ' + HL.money(amt - left) + ' over the ' + HL.money(left) + ' left to spend.</p>';
+      }
+    }
+    document.getElementById('oracle-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      answer();
+      var item = document.getElementById('o-item').value.trim();
+      var amt = document.getElementById('o-amount').value;
+      if (item || amt) {
+        history.replaceState(null, '', '#/oracle?item=' + encodeURIComponent(item) + '&amount=' + encodeURIComponent(amt));
+      }
+    });
+    if (amount0) answer();
+  }
+
+  // ---------- Planner: the 50/30/20 check ----------
+
+  function viewPlanner() {
+    // Which category counts where — stated so the split can be checked against Transactions:
+    // Needs (must-pays): housing, groceries, transport, utilities, health, kids & school, pets.
+    // Wants (nice-to-haves): dining out, entertainment, shopping.
+    // Savings: whatever income is left after spending — income minus expenses.
+    var NEEDS = ['housing', 'groceries', 'transport', 'utilities', 'health', 'kids', 'pets'];
+    var WANTS = ['dining', 'entertainment', 'shopping'];
+    var byCat = spentByCat();
+    var exp = expenses();
+    var baseIncome = income();
+
+    app.innerHTML =
+      '<section class="pagehead"><div><h1>50/30/20 planner</h1><p class="lede">The classic split — 50% needs, 30% wants, 20% savings — checked against this month\u2019s real spending. Change the income and the targets move with it.</p></div></section>' +
+      '<section class="card"><form id="planner-form" class="form" autocomplete="off">' +
+      '<div class="frow"><label>Monthly income ($)<input type="number" id="p-income" min="1" step="10" value="' + baseIncome + '"></label>' +
+      '<button type="submit" class="btn primary">Recalculate</button></div></form>' +
+      '<div id="planner-rows"></div>' +
+      '<p class="fine">Needs: housing, groceries, transport, utilities, health, kids &amp; school, pets. Wants: dining out, entertainment, shopping. Savings: income minus spending.</p></section>';
+
+    function renderRows(inc) {
+      var needs = NEEDS.reduce(function (s, id) { return s + (byCat[id] || 0); }, 0);
+      var wants = WANTS.reduce(function (s, id) { return s + (byCat[id] || 0); }, 0);
+      var savings = inc - exp;
+      var rows = [
+        { name: 'Needs', actual: needs, target: inc * 0.5, pct: 50, color: '#2f6f5e' },
+        { name: 'Wants', actual: wants, target: inc * 0.3, pct: 30, color: '#c26a3d' },
+        { name: 'Savings', actual: savings, target: inc * 0.2, pct: 20, color: '#3a6ea5' }
+      ];
+      document.getElementById('planner-rows').innerHTML = rows.map(function (r) {
+        var diff = r.actual - r.target;
+        var share = inc > 0 ? r.actual / inc * 100 : 0;
+        var line = Math.abs(diff) < 0.01 ? 'right on target' :
+          (diff > 0 ? HL.money(diff) + ' over the ' + HL.money(r.target) + ' target' : HL.money(-diff) + ' under the ' + HL.money(r.target) + ' target');
+        return '<div class="brow"><div class="brow-top"><span>' + r.name + ' — ' + share.toFixed(1) + '% of income</span><span class="bnum">' + HL.money(r.actual) +
+          ' <span class="dim">/ ' + HL.money(r.target) + ' target (' + r.pct + '%)</span></span></div>' +
+          bar(share, r.color) +
+          '<div class="brow-foot"><span>' + line + '</span><span>' + HL.money(r.actual) + ' actual</span></div></div>';
+      }).join('');
+    }
+    renderRows(baseIncome);
+    document.getElementById('planner-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var inc = parseFloat(document.getElementById('p-income').value);
+      if (!(inc > 0)) return;
+      renderRows(inc);
+    });
+    // Live update while typing, same maths as the submit path.
+    document.getElementById('p-income').addEventListener('input', function () {
+      var inc = parseFloat(document.getElementById('p-income').value);
+      if (inc > 0) renderRows(inc);
+    });
+  }
+
   // ---------- router ----------
 
   function render() {
     app.onclick = null;
     var hash = location.hash || '#/';
-    var parts = hash.replace(/^#\/?/, '').split('/');
+    var raw = hash.replace(/^#\/?/, '');
+    var query = {};
+    var path = raw;
+    var qi = raw.indexOf('?');
+    if (qi !== -1) {
+      path = raw.slice(0, qi);
+      var qs = new URLSearchParams(raw.slice(qi + 1));
+      qs.forEach(function (v, k) { query[k] = v; });
+    }
+    var parts = path.split('/');
     var route = parts[0] || 'dashboard';
     document.querySelectorAll('[data-nav]').forEach(function (a) {
       a.classList.toggle('active', a.getAttribute('data-nav') === route);
@@ -617,8 +839,11 @@
     monthLabel.textContent = HL.monthName(store.month);
     if (route === 'transactions') viewTransactions(parts[1] === 'new');
     else if (route === 'budgets') viewBudgets();
+    else if (route === 'bills') viewBills();
     else if (route === 'goals') viewGoals();
     else if (route === 'reports') viewReports();
+    else if (route === 'oracle') viewOracle(query);
+    else if (route === 'planner') viewPlanner();
     else viewDashboard();
     updateMonthButtons();
     window.scrollTo(0, 0);
